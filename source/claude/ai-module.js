@@ -5,7 +5,7 @@
    runs or sends anything. The official Anthropic SDK is one shared file in Card Night, loaded on first use.
    The app supplies an adapter, AI (defined just above). The helper draws its own full-screen sheet, outside #app. */
 const cai = (() => {
-  const SLOT = "cards-claude-key", SDK_URL = "/card-night/vendor/anthropic-sdk-0.131.0.js", MODEL = "claude-opus-5-5";
+  const SLOT = "cards-claude-key", SDK_URL = "/card-night/vendor/anthropic-sdk-0.131.0.js", MODEL = "claude-opus-5-6";
   const e = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   let key = ""; try { key = localStorage.getItem(SLOT) || ""; } catch (err) { /* storage blocked */ }
   const ui = { open: false, mode: "ask", back: null, trigger: null, busy: false, err: "", q: "", asked: "", res: null, keyDraft: null, keyMsg: null, confirmDrop: false, job: null, freshQ: "", fresh: null, freshMsg: "" };
