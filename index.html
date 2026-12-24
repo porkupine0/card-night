@@ -225,9 +225,14 @@ function pausedGames(){
   });
   return out.sort((a, b) => b.at - a.at);
 }
+// A team still under a default name goes by its partners, if they were named.
+function pausedName(x){
+  const players = (Array.isArray(x.players) ? x.players : []).filter(p => typeof p === "string" && p.trim()), real = players.some(p => !/^(player|partner|seat) \d+$/i.test(p.trim()));
+  return players.length > 1 && real && /^((team|side) \d+|us|them)?$/i.test(x.name.trim()) ? players.join(" & ") : x.name.trim() || players[0] || "–";
+}
 function pausedRow({ G, sum, at }){
   const n = +sum.rounds || 0, text = v => typeof v === "string" || typeof v === "number" ? String(v) : "";
-  const who = sum.sides.map((x, i) => [sideName({ name:x.name, players:Array.isArray(x.players) ? x.players.map(text).filter(Boolean) : [] }) || "–", text(sum.scores[i]) || "–"]);
+  const who = sum.sides.map((x, i) => [pausedName(x), text(sum.scores[i]) || "–"]);
   const on = rel(at), time = /day$/.test(on) ? `, ${new Date(at).toLocaleTimeString(undefined, { hour:"numeric", minute:"2-digit" })}` : "";
   return `<a class="pg" href="/${G.dir}/" data-go="${G.dir}"><img src="icons/${G.id}.png" alt=""><span class="pt"><b>${esc(G.name)}</b><span class="ps">${who.map(([a, b]) => `${esc(a)} <b>${esc(b)}</b>`).join(" · ")}</span>
       <span class="hint">${n > 0 ? plural(n, G.unit[0], G.unit[1]) : "Not scored yet"} · paused ${esc(on + time)}</span></span><span class="chev" aria-hidden="true">›</span></a>`;

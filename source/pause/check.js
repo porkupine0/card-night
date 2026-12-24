@@ -171,6 +171,18 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
     }
   });
 
+  // The question comes from the module, so this stands in for the game's own busy(): a finished game may have few ways to be half-edited.
+  test('A half-made edit to a finished game', async p => {
+    await D.start(p, 0); await D.play(p, 4); const a = await state(p); await pause(p); await D.start(p, 1); await D.finish(p);
+    const keeps = await p.evaluate(() => !!PZ.keepOver && !!PZ.keepOver()), s = await state(p), l = await list(p); await p.evaluate(() => { PZ.busy = () => 'a score half fixed'; });
+    await swap(p); ok(/You have a score half fixed/.test(await p.textContent('#pz-modal')), 'switching away asks first'); ok(!/paused/i.test(await p.textContent('#pz-modal')), "and doesn't say the finished game will be paused"); await shot(p, 'busy-over');
+    await p.click('#pz-close'); same([await state(p), await list(p)], [s, l], 'going back changes nothing');
+    await swap(p); await p.click('#pz-drop');
+    ok(await p.locator('#pz-swap').count() === (keeps ? 1 : 0), keeps ? 'a finished game this app keeps is still offered as a switch' : 'nothing more is asked');
+    if (keeps) await p.click('#pz-swap'); same(strip(await state(p)), strip(a), 'then the paused game is back'); ok((await list(p)).length === (keeps ? 1 : 0) && await p.locator('#pz-modal').count() === 0, keeps ? 'and the finished one waits' : 'and the finished one is only in History');
+    ok((await games(p)).filter(D.isDone).length === 1, 'still finished there');
+  });
+
   test('Many paused games', async p => {
     for (let i = 0; i < 5; i++) { await D.start(p, i % 2); await D.play(p, i + 1); await pause(p); }
     ok((await list(p)).length === 5 && await p.locator('#pz-panel .pz-game').count() === 3, 'five kept, three shown at first');

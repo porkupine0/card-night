@@ -131,7 +131,8 @@ const pz = (() => {
   // For an app whose New game button isn't on the game screen.
   function button(text, cls) { return underWay() ? `<button type="button" class="${cls || "small ghost"}" data-pz="ask" id="pz-ask">${e(text || "Pause game")}</button>` : ""; }
 
-  function busyText() { if (ui.skipBusy || !worthKeeping() || !PZ.busy) return ""; try { return PZ.busy() || ""; } catch (err) { return ""; } }
+  // Asked of a finished game too: a score being fixed there is lost by a swap all the same.
+  function busyText() { if (ui.skipBusy || !playing() || !PZ.busy) return ""; try { return PZ.busy() || ""; } catch (err) { return ""; } }
   function sheet() {
     const err = ui.err ? `<p class="pz-err" role="alert">${e(ui.err)}</p>` : "";
     const big = (act, text, sub, cls) => `<button type="button" class="pz-big ${cls || ""}" data-pz="${act}" id="pz-${act}"><span>${text}</span>${sub ? `<small>${sub}</small>` : ""}</button>`;
@@ -143,7 +144,7 @@ const pz = (() => {
     }
     const busy = busyText();
     if (busy) return head("Finish this first?") + `<p class="pz-hint">You have ${e(busy)}. It won't be kept if you leave the game now.</p>` + big("close", "Go back to it", "", "primary") + big("drop", "Leave it out and go on");
-    if (ui.mode === "swap") return head("Switch games?") + err + big("swap", "Switch games", "This one is paused, just as it is", "primary") + big("close", "Keep playing");
+    if (ui.mode === "swap") return head("Switch games?") + err + big("swap", "Switch games", worthKeeping() ? "This one is paused, just as it is" : "", "primary") + big("close", "Keep playing");
     return head(e(PZ.askTitle || "Start a new game?")) + err + big("pause", "Pause this game", "Come back to it later, just as it is", "primary") + big("end", "End it", e((typeof PZ.endNote === "function" ? PZ.endNote() : PZ.endNote) || "Stop this game for good")) + big("close", "Keep playing");
   }
   function draw(fresh) {
@@ -194,7 +195,7 @@ const pz = (() => {
     if (a === "ask") ask();
     else if (a === "list") open("list");
     else if (a === "close" || (a === "shade" && ev.target === b && Date.now() - ui.at > 600)) close(); // a quick double tap on New game mustn't shut it again
-    else if (a === "drop") { ui.skipBusy = true; draw(true); }
+    else if (a === "drop") { ui.skipBusy = true; if (ui.mode === "swap" && !worthKeeping()) tryResume(ui.target); else draw(true); } // a finished game isn't paused, so there's nothing more to ask
     else if (a === "pause") { const err = pause(); if (err) { ui.err = err; draw(); } else close(); }
     else if (a === "end") { const act = ui.act; close(); if (PZ.end) PZ.end(act); else PZ.reset(); }
     else if (a === "resume") tryResume(id);

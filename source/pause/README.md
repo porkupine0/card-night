@@ -10,7 +10,7 @@ Lets a game be set aside whole, another be played, and the first be picked up la
 | `check.js`, `checks/<game>.js` | The Playwright check, and the part that knows a game's screens |
 | `check-hub.js` | The check for Card Night's own page |
 
-Done: Cribbage, Golf, Mao, Presidents, and the paused games panel on Card Night's own page.
+Done: all 13 games, and the paused games panel on Card Night's own page.
 
 ## Adding it to a game
 1. **History block** (not Golf): `node source/pause/copy-history.js ../Cribbage ../<Repo>`. It adds the "Paused" tag and Resume, and works the same as before in a game without this module.
@@ -34,7 +34,7 @@ After changing `pause-module.js` or `pause.css`, run `inject.js` for every game 
 | `clear()` | Reset everything the game keeps in memory outside `state`: open entries, pickers, toasts, confirm timers. Also set `state.tab = "game"` |
 | `reset` | The game's own `newGame`: to setup, names kept, `save()` and `render()` |
 | `mount(api)` | Put `api.panel()` at the top of setup and `api.line()` at the top of the game screen, by wrapping the view functions |
-| `busy()` | Optional. What is half typed and not in `state`, to finish "You have …". `""` when nothing is |
+| `busy()` | Optional. What is half typed and not in `state`, to finish "You have …". `""` when nothing is. Also asked when a finished game is left for a paused one, since a score being fixed there would be lost |
 | `valid(s)` | Optional but wanted. Can this stored state be opened? Entries that fail are skipped, never deleted |
 | `keepOver()` | Optional. True if switching away from a finished game should keep it on the list. Cribbage: always, since it may be one of a match and only "Next game" counts its win |
 | `playing()` | Optional. Is a game on the board? Default `state.phase === "play"` |

@@ -72,6 +72,11 @@ const M = module.exports = {
       await M.toSetup(p); await p.fill('#name-0', 'Meg'); await p.fill('#name-1', 'Zed'); await p.click('#start'); await t.pause(p); await p.fill('#name-0', 'Erik'); await p.fill('#name-1', 'Cy'); await p.click('#start'); await M.finish(p);
       await rename('Meg', 'Zed'); t.ok(/both played in the same game/.test(await p.textContent('.err')), 'a paused game counts for that too');
     },
+    async 'A score being fixed on a finished card'(p, t) {
+      await M.start(p, 0); await M.play(p, 2); await t.pause(p); await M.start(p, 1); await M.finish(p); await p.click('[data-act="editCell"]'); await p.fill('#score-0', '12');
+      await t.swap(p); t.ok(/a change to hole 1 that isn't saved/.test(await p.textContent('#pz-modal')), 'asks before it is lost'); await p.click('#pz-close'); t.ok(await p.inputValue('#score-0') === '12', 'and it is still there'); await p.click('#saveHole');
+      await t.swap(p); t.ok((await t.games(p)).find(g => g.players[0] === 'Ann').holes[0][0] === 12 && await p.locator('#newHole').count() === 1, 'saved, then switched without asking');
+    },
     async 'How to play has the note'(p, t) { await p.click('#tab-guide'); t.ok(/Pause and come back/.test(await p.textContent('#app')), 'and so does what the Claude helper reads'); },
   },
 };
