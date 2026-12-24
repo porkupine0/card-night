@@ -267,6 +267,34 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
     await q.evaluate(() => { state.far = 1; save(); }); await early; const now = await state(q); await p.waitForFunction(k => !state.early && localStorage.getItem(k) === JSON.stringify(state), D.key); ok(now.far === 1, 'the other tab keeps its change'); same([await saved(p), await state(p)], [now, now], "an old copy isn't saved over the other tab's change");
   });
 
+  test('A tab in the background', async p => {
+    await D.start(p, 0); await D.play(p, 2); const q = await p.context().newPage(); await q.goto(url);
+    await p.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); window.mark = 1; });
+    await D.play(q, 5); await pause(q); await D.start(q, 1); await q.waitForTimeout(900); const [now, l] = [await state(q), await list(q)];
+    ok(await p.evaluate(() => window.mark) === 1, "a hidden tab isn't reloaded"); await p.evaluate(() => { state.late = 1; save(); }).catch(() => {}); // as a clock running out there would
+    await p.waitForFunction(() => !window.mark); same([await saved(q), await list(q)], [now, l], "its late save doesn't land on the newer game, or the paused one");
+    // only looking at another tab of the app is no reason to load the game again, and lose what's half typed
+    await p.evaluate(() => { window.mark = 2; }); await q.evaluate(() => { state.tab = 'elsewhere'; save(); }); await p.waitForTimeout(900);
+    ok(await p.evaluate(() => window.mark) === 2, "How to play in one tab doesn't reload the other"); await p.evaluate(() => save()); ok(await p.evaluate(() => window.mark) === 2 && (await saved(p)).tab !== 'elsewhere', 'which can still save');
+  });
+
+  test('A quick double tap, and a game that could not be shown again', async p => {
+    await D.start(p, 0); await D.play(p, 3); const was = await state(p);
+    for (const b of ['#pz-end', '#pz-pause']) {
+      await ask(p); await p.waitForTimeout(200); const at = await p.locator(b).boundingBox(); await p.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+      ok(await p.locator('#pz-modal').count() === 1 && (await list(p)).length === 0, `a second tap at once doesn't choose ${b.slice(4)}`); same(await state(p), was, 'and changes nothing'); await p.click('#pz-close');
+    }
+    await p.evaluate(() => { PZ.valid = () => false; }); await pause(p); ok(/can't be paused/.test(await p.textContent('#pz-modal')), "a save that couldn't be opened again isn't put away");
+    same([await state(p), await saved(p), await list(p)], [was, was, []], 'and stays as it was');
+  });
+
+  test('Leave it out is about this once', async p => {
+    await D.start(p, 0); await D.play(p, 2); await pause(p); await D.start(p, 1); await D.play(p, 2); await p.evaluate(() => { PZ.busy = () => 'a score half typed'; });
+    await swap(p); await p.click('#pz-drop'); await p.click('#pz-close'); const s = await state(p);
+    await p.evaluate(() => { window.cardsPause.open(JSON.parse(localStorage.getItem(PZ.app + '-paused-v1'))[0].id); }); // what Resume in History does
+    ok(await p.locator('#pz-drop').count() === 1, 'the next switch asks again'); same(await state(p), s, 'and nothing has moved');
+  });
+
   test('Typing a name after a change of mind on Delete', async p => {
     await D.start(p, 0); await D.play(p, 2); await pause(p); await p.click('#pz-panel [data-pz="del"]');
     const box = p.locator('input[type="text"]').first(); await box.click(); await box.fill(''); await box.pressSequentially('Me'); await p.waitForTimeout(3800); await box.pressSequentially('gan');

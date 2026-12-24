@@ -38,13 +38,16 @@ const pz = (() => {
   const board = () => { try { return localStorage.getItem(PZ.key); } catch (err) { return null; } };
   const liveSaved = () => board() === JSON.stringify(state);
   let seen = board(), moving = false, quiet = 0;
-  const stale = () => { const now = quiet && board(); return !!now && now !== seen; }; // changed by another page a moment ago, and not loaded here yet: nothing may be saved
+  // Changed by another page and not loaded here yet: nothing may be saved over it, not even by a clock running out in a
+  // hidden tab. Which tab of the app is open (state.tab) is saved too, but that alone is no change to the game.
+  const bare = t => { try { const s = JSON.parse(t); delete s.tab; return JSON.stringify(s); } catch (err) { return t; } };
+  const stale = () => { const now = board(); return !!now && now !== seen && bare(now) !== bare(seen); };
   // After a move, state.pzId is only still there if the spare copy couldn't be taken off the list: every save tries again.
   const appSave = save;
   save = function () { if (stale()) return location.reload(); const r = appSave.apply(this, arguments); seen = board(); if (state.pzId && !moving) tidy(); return r; };
   // Another tab, or a page brought back by Back, can hold an old copy of the game. If the saved game was changed elsewhere,
   // load it before anything is tapped here, or the old copy would be saved over it.
-  const catchUp = () => { const now = board(); if (!document.hidden && now && now !== seen) location.reload(); };
+  const catchUp = () => { if (!document.hidden && stale()) location.reload(); };
   // (when both are on screen, only once the other one pauses for breath: a page saves as it loads, and that must not land on top of its next save)
   window.addEventListener("storage", ev => { if (ev.key === PZ.key) { clearTimeout(quiet); quiet = setTimeout(() => { quiet = 0; catchUp(); }, 600); } });
   window.addEventListener("pageshow", ev => { if (ev.persisted) catchUp(); });
@@ -52,6 +55,9 @@ const pz = (() => {
 
   // ----- pausing and resuming -----
   const FULL = "This phone's storage is full or blocked, so the game couldn't be saved.";
+  const ODD = "This game can't be paused: its save is missing something. Nothing has changed.";
+  // Would the game on the board be shown again once it's on the list? If not, it must stay where it is.
+  const canShelve = () => { try { return valid({ id: "-", state, sum: PZ.summary() }); } catch (err) { return false; } };
   // Writes the game on the board to the paused list. It's still on the board afterwards.
   function shelve() {
     const had = state.pzId, sum = clone(PZ.summary());
@@ -70,6 +76,7 @@ const pz = (() => {
 
   const move = fn => (...args) => { if (stale()) { location.reload(); return ""; } moving = true; try { return fn(...args); } finally { moving = false; } };
   const pause = move(() => {
+    if (!canShelve()) return ODD;
     const id = shelve();
     if (!id) return FULL + " Nothing has changed.";
     const was = clone(state);
@@ -83,6 +90,7 @@ const pz = (() => {
   const resume = move(to => {
     const id = typeof to === "string" ? to : "";
     if (id && !list().some(p => p.id === id)) return "That game isn't paused any more.";
+    if (worthKeeping() && !canShelve()) return ODD;
     const swapped = worthKeeping() ? shelve() : "";
     if (swapped === null) return FULL + " Nothing has changed.";
     const was = clone(state);
@@ -158,11 +166,13 @@ const pz = (() => {
     if (app) app.inert = true;
     const f = (!fresh && focus && document.getElementById(focus)) || document.getElementById("pz-title");
     if (f) f.focus({ preventScroll: true });
+    // A quick second tap where the sheet has just come up mustn't choose for anyone: New game used to take two taps.
+    if (fresh) { const s = m.firstElementChild; s.style.pointerEvents = "none"; setTimeout(() => { s.style.pointerEvents = ""; }, 500); }
   }
   function open(mode, more) { unconfirm(); Object.assign(ui, { mode, act: null, target: null, skipBusy: false, err: "", at: Date.now(), back: document.activeElement && document.activeElement.id }, more); draw(true); }
   function close() {
     const back = ui.back;
-    unconfirm(); ui.mode = ""; ui.err = ""; draw();
+    unconfirm(); ui.mode = ""; ui.err = ""; ui.skipBusy = false; draw(); // "leave it out" was about this once
     const f = back && document.getElementById(back); if (f) f.focus({ preventScroll: true });
   }
   const redraw = () => { if (ui.mode) draw(); render(); };

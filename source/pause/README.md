@@ -62,7 +62,9 @@ While a game moves between the board and the list, `state.pzId` holds its entry 
 ## How nothing gets lost
 Every move writes the new place, reads it back, and only then clears the old one. A pause is list, then saved game. A resume is the current game to the list, then the saved game, then the resumed entry off the list. If a write fails, everything goes back and the sheet says so. If the app dies partway, the game is in both places, and the paused copy goes on the next load (matched by `pzId` or History id). The game on the board always wins. If only taking the resumed entry off the list fails, `state.pzId` stays, the entry is hidden, and every save tries again.
 
-The module wraps `save()` for that, and to notice when another tab, or a page kept by Back, holds an old copy of the game: it reloads instead of letting the old copy be saved over the new one.
+The module wraps `save()` for that, and to notice when another tab, or a page kept by Back, holds an old copy of the game: it reloads instead of letting the old copy be saved over the new one. That holds in a hidden tab too, where Presidents' clock can still save. A change to `state.tab` alone doesn't count, so looking at How to play in one tab doesn't cost another its half-typed scores.
+
+A game that `valid()` wouldn't accept is never paused, as it couldn't be shown again. The sheet ignores taps for its first half second: New game used to take two taps, and the second would land on a choice.
 
 A resume swaps `state` in place and redraws. It doesn't reload the page: a reload fails offline until the service worker is installed, waits up to 3.5 s on a slow connection, and flashes. The cost is that `clear()` must be complete, so the check compares every top-level `let`, and the whole screen, with a fresh load.
 
