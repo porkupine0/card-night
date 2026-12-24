@@ -45,10 +45,19 @@ main>:first-child{margin-top:-12px}
 .tile b{font-size:16px;line-height:1.2;overflow-wrap:anywhere}
 .tile span{font-size:13px;color:var(--muted);line-height:1.3}
 .tile .live{position:absolute;top:10px;right:10px;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:var(--good);background:var(--good-bg);border-radius:999px;padding:2px 8px}
+.tile .held{color:var(--gold);background:var(--bg)}
 .cont{border:2px solid var(--gold)}
 .cont .row{display:flex;align-items:center;gap:12px}
 .cont img{width:44px;height:44px;border-radius:11px;flex:none}
 .cont a.go{display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:12px;background:var(--brand);color:#fff;font-weight:800;text-decoration:none}
+.paused a.pg{display:flex;align-items:center;gap:12px;color:inherit;text-decoration:none;padding-top:10px;border-top:1px solid var(--line);min-height:44px}
+.paused a.pg:first-of-type{border-top:0;padding-top:0}
+.paused img{width:44px;height:44px;border-radius:11px;flex:none}
+.paused .pt{flex:1;min-width:0;overflow-wrap:anywhere}
+.paused .pt>*{display:block}
+.paused .ps{font-size:15px;line-height:1.35;font-variant-numeric:tabular-nums;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.paused .hint{font-size:13px;margin-top:1px}
+.paused .chev{font-size:22px;color:var(--muted);flex:none}
 .eyebrow{font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--gold)}
 .stat{display:flex;gap:10px;flex-wrap:wrap}
 .stat div{flex:1 1 120px;border:1px solid var(--line);border-radius:12px;padding:10px 12px}
@@ -157,7 +166,7 @@ const standalone = () => navigator.standalone === true || !!(window.matchMedia &
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
 const plural = (n, w, ws) => `${n.toLocaleString("en-US")} ${n === 1 ? w : (ws || w + "s")}`;
 const dayStart = t => { const d = new Date(t); d.setHours(0, 0, 0, 0); return d.getTime(); };
-const ui = { msg:"", moveMsg:"", pasteBox:false, ready:0, offline:"", install:null };
+const ui = { msg:"", moveMsg:"", pasteBox:false, ready:0, offline:"", install:null, allPaused:false };
 
 // ----- reading each game's History (the same keys the games write) -----
 const key = G => G.id + "-history-v1";
@@ -181,6 +190,7 @@ function rel(t){
   if (d <= 0) return "today"; if (d === 1) return "yesterday"; if (d < 7) return `${d} days ago`;
   const x = new Date(t); return x.toLocaleDateString(undefined, x.getFullYear() === new Date().getFullYear() ? { month:"short", day:"numeric" } : { month:"short", day:"numeric", year:"numeric" });
 }
+const sideName = s => s.players.length > 1 ? (/^(team|side) \d+$/i.test(s.name) || !s.name ? s.players.join(" & ") : s.name) : (s.players[0] || s.name);
 function liveLine(G, g){
   if (G.id === "card-golf"){
     const t = g.players.map((_, i) => g.holes.reduce((s, h) => s + (+h[i] || 0), 0)), lo = Math.min(...t), who = g.players.filter((_, i) => t[i] === lo);
@@ -188,10 +198,39 @@ function liveLine(G, g){
   }
   const t = Array.isArray(g.totals) && g.totals.length === g.sides.length ? g.totals : g.sides.map((_, i) => g.rounds.reduce((s, r) => s + (+r[i] || 0), 0));
   const best = g.lowWins ? Math.min(...t) : Math.max(...t);
-  const name = s => s.players.length > 1 ? (/^(team|side) \d+$/i.test(s.name) || !s.name ? s.players.join(" & ") : s.name) : (s.players[0] || s.name);
-  const lead = g.sides.filter((_, i) => t[i] === best).map(name);
+  const lead = g.sides.filter((_, i) => t[i] === best).map(sideName);
   const how = G.lead ? G.lead(best) : `with ${best.toLocaleString("en-US")}`;
   return `${plural(g.rounds.length, G.unit[0], G.unit[1])} · ${lead.length > 1 ? `${lead.join(" & ")} tied` : `${lead[0]} leads`}${G.lead ? `, ${how}` : ` ${how}`}`;
+}
+
+// ----- paused games: set aside whole in each game, under its own key -----
+// Only sum and at are for showing. The entry also holds the whole game, with Mao's secret rules in it, so nothing here
+// may show or copy the rest. id and rec are used for one thing: leaving out a paused copy of the game that's on the
+// board (the game itself drops it the next time it opens).
+const PAUSED_SHOWN = 3;
+function pausedGames(){
+  const out = [];
+  GAMES.forEach(G => {
+    let list = null, s = null;
+    try{ list = JSON.parse(localStorage.getItem(G.id + "-paused-v1") || "[]"); }catch(e){}
+    try{ s = JSON.parse(localStorage.getItem(G.save) || "null"); }catch(e){}
+    if (!Array.isArray(list)) return;
+    const rec = s && (G.id === "card-golf" ? s.phase === "play" && s.id : s.hxId);
+    list.forEach(p => {
+      const sum = p && p.sum, at = p ? Date.parse(p.at) : NaN;
+      if (!sum || isNaN(at) || !Array.isArray(sum.scores) || !Array.isArray(sum.sides) || !sum.sides.length || !sum.sides.every(x => x && typeof x.name === "string")) return;
+      if (s && ((s.pzId && s.pzId === p.id) || (rec && rec === p.rec))) return;
+      out.push({ G, sum, at });
+    });
+  });
+  return out.sort((a, b) => b.at - a.at);
+}
+function pausedRow({ G, sum, at }){
+  const n = +sum.rounds || 0, text = v => typeof v === "string" || typeof v === "number" ? String(v) : "";
+  const who = sum.sides.map((x, i) => [sideName({ name:x.name, players:Array.isArray(x.players) ? x.players.map(text).filter(Boolean) : [] }) || "–", text(sum.scores[i]) || "–"]);
+  const on = rel(at), time = /day$/.test(on) ? `, ${new Date(at).toLocaleTimeString(undefined, { hour:"numeric", minute:"2-digit" })}` : "";
+  return `<a class="pg" href="/${G.dir}/" data-go="${G.dir}"><img src="icons/${G.id}.png" alt=""><span class="pt"><b>${esc(G.name)}</b><span class="ps">${who.map(([a, b]) => `${esc(a)} <b>${esc(b)}</b>`).join(" · ")}</span>
+      <span class="hint">${n > 0 ? plural(n, G.unit[0], G.unit[1]) : "Not scored yet"} · paused ${esc(on + time)}</span></span><span class="chev" aria-hidden="true">›</span></a>`;
 }
 
 // ----- our stats: every finished game, from all 13 games' History -----
@@ -348,8 +387,13 @@ function render(){
   const cont = live ? `<section class="panel cont" aria-label="Pick up where you left off"><span class="eyebrow">Pick up where you left off</span>
     <div class="row"><img src="icons/${live.G.id}.png" alt=""><div><b>${esc(live.G.name)}</b><div class="hint">${esc(liveLine(live.G, live.i.live))}</div></div></div>
     <a class="go" href="/${live.G.dir}/" data-go="${live.G.dir}" id="continue">Continue ${esc(live.G.name)}</a></section>` : "";
-  const tiles = all.map(({ G, i }) => `<a class="tile" href="/${G.dir}/" data-go="${G.dir}" id="go-${G.id}" aria-label="${esc(G.name)}. ${i.n ? `${plural(i.fin, "finished game")}, last played ${rel(i.last)}` : "No games yet"}${i.live ? ". Game in progress" : ""}">
-      <img src="icons/${G.id}.png" alt="" width="48" height="48">${i.live ? `<em class="live">Playing</em>` : ""}<b>${esc(G.name)}</b>
+  // set aside to finish later: the newest few, so a pile of them never pushes the games down the page
+  const aside = pausedGames(), pausedIn = new Set(aside.map(p => p.G.id));
+  const paused = aside.length ? `<section class="panel paused" aria-label="Paused games"><span class="eyebrow">${aside.length === 1 ? "Paused game" : `${aside.length} paused games`}</span>
+    ${(ui.allPaused ? aside : aside.slice(0, PAUSED_SHOWN)).map(pausedRow).join("")}
+    ${aside.length > PAUSED_SHOWN ? `<button type="button" data-a="allPaused" id="allPaused" aria-expanded="${ui.allPaused}">${ui.allPaused ? "Show fewer" : `Show all ${aside.length}`}</button>` : ""}</section>` : "";
+  const tiles = all.map(({ G, i }) => `<a class="tile" href="/${G.dir}/" data-go="${G.dir}" id="go-${G.id}" aria-label="${esc(G.name)}. ${i.n ? `${plural(i.fin, "finished game")}, last played ${rel(i.last)}` : "No games yet"}${i.live ? ". Game in progress" : ""}${pausedIn.has(G.id) ? ". Has a paused game" : ""}">
+      <img src="icons/${G.id}.png" alt="" width="48" height="48">${i.live ? `<em class="live">Playing</em>` : pausedIn.has(G.id) ? `<em class="live held">Paused</em>` : ""}<b>${esc(G.name)}</b>
       <span>${i.n ? `${i.fin ? plural(i.fin, "game") : plural(i.n, "unfinished game")} · ${rel(i.last)}` : "No games yet"}</span></a>`).join("");
   const backup = `<section class="panel" aria-labelledby="h-backup"><h2 id="h-backup">History &amp; backup</h2>
     <div class="stat"><div><b>${total.toLocaleString("en-US")}</b><span>games saved</span></div><div><b>${played}</b><span>of 13 card games played</span></div></div>
@@ -378,7 +422,7 @@ function render(){
     <div class="btnrow"><button type="button" class="${has ? "" : "primary"}" data-ai="keyOpen" id="claudeKey">${has ? "Change key" : "Add your key"}</button></div></section>`;
   // the Home Screen steps (Safari) and Paste (an empty Home Screen app) come first, when they're what's needed
   const first = iOS && (!standalone() || !total);
-  document.getElementById("app").innerHTML = cont + (first ? move : "") + `<section aria-label="Games"><div class="games">${tiles}</div></section>` + (first ? "" : move) + statsView() + install + claude + backup + off;
+  document.getElementById("app").innerHTML = cont + paused + (first ? move : "") + `<section aria-label="Games"><div class="games">${tiles}</div></section>` + (first ? "" : move) + statsView() + install + claude + backup + off;
 }
 
 // ----- events -----
@@ -395,7 +439,8 @@ document.addEventListener("click", ev => {
     const { f } = file();
     if (navigator.canShare && navigator.canShare({ files:[f] })) navigator.share({ files:[f], title:"Card Night history" }).then(() => { markAll(); ui.msg = "Backup shared."; render(); }, e => { if (e.name !== "AbortError"){ ui.msg = "Couldn't share. Try Download instead."; render(); } });
     else { b.blur(); document.getElementById("download").click(); ui.msg += " This browser can't share files, so it was downloaded instead."; render(); }
-  } else if (a === "restore") pickFile();
+  } else if (a === "allPaused"){ ui.allPaused = !ui.allPaused; render(); document.getElementById("allPaused").focus({ preventScroll:true }); }
+  else if (a === "restore") pickFile();
   else if (a === "copy"){
     const x = bundle();
     if (!x.games){ ui.moveMsg = "No card game History is saved in Safari on this phone. If you play from a game's own Home Screen icon, copy it from there: open the icon, tap History, then Copy History. And if you opened this page from a link inside another app, open it in Safari instead."; render(); return; }

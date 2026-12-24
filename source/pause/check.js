@@ -63,16 +63,16 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
   const swap = async (p, i = 0) => { await p.click('#pz-line'); await p.locator('#pz-modal [data-pz="resume"]').nth(i).click(); };
   const shot = async (p, f) => { if (shots) { await p.waitForTimeout(250); await p.screenshot({ path: path.join(shots, `${name}-${f}.png`) }); } };
   const queue = [];
-  const test = (what, fn, opts) => queue.push(() => log.run([what], async () => {
+  const test = (what, fn, opts) => queue.push(Object.assign(() => log.run([what], async () => {
     const t0 = Date.now();
     let p; try { p = await phone(opts); await fn(p); } catch (e) { ok(false, 'ran to the end', e.stack); }
     if (p) await p.context().close(); console.log(log.getStore().join('\n') + `\n  ${((Date.now() - t0) / 1000).toFixed(1)} s`);
-  }));
+  }), { what }));
   // every top-level `let`: what a game keeps in memory. After a resume these must be what a fresh load would have.
   const main = html.slice(html.indexOf('<script>'), html.indexOf('/* pause:js:start */'));
   const lets = [...new Set([...main.matchAll(/^let (.+)$/gm)].flatMap(m => { // names only: drop anything inside brackets or quotes
     let depth = 0, flat = ''; for (const c of m[1].replace(/"[^"]*"/g, '""').replace(/\/\/.*/, '')) { if ('([{'.includes(c)) depth++; if (!depth) flat += c; if (')]}'.includes(c)) depth--; }
-    return flat.split(';')[0].split(',').map(x => x.trim().split(/[ =]/)[0]).filter(Boolean); }))].filter(x => x !== 'state' && !(D.memoryOk || ['wakeLock', 'wakePending', 'confirmTimer', 'lastW']).includes(x));
+    return flat.split(';')[0].split(',').map(x => x.trim().split(/[ =]/)[0]).filter(Boolean); }))].filter(x => x !== 'state' && !(D.memoryOk || ['wakeLock', 'wakePending', 'confirmTimer', 'toastT', 'lastW']).includes(x));
   const memory = p => p.evaluate(names => Object.fromEntries(names.map(k => { try { const v = (0, eval)(k); return [k, v === undefined ? null : JSON.parse(JSON.stringify(v))]; } catch (e) { return [k, String(e)]; } })), lets);
   const screen = p => p.evaluate(() => document.getElementById('app').innerHTML.replace(/ style=""/g, '')); // Playwright leaves an empty style behind when it fills a box
   async function asFresh(p, what) {
@@ -149,7 +149,9 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
     {
       await p.evaluate(() => localStorage.clear()); await p.goto(url + 'old.html');
       await D.start(p, 0); await D.play(p, 3); await D.oldEnd(p);
-      const plain = s => { const c = { ...s }; (D.random || []).forEach(k => delete c[k]); return c; };
+      // 'a.*.b' is b in every item of a
+      const drop = (x, [k, ...rest]) => { if (!x || typeof x !== 'object') return; if (k === '*') Object.values(x).forEach(v => drop(v, rest)); else if (rest.length) drop(x[k], rest); else delete x[k]; };
+      const plain = s => { const c = JSON.parse(JSON.stringify(s)); (D.random || []).forEach(k => drop(c, k.split('.'))); return c; };
       same(plain(after), plain(await state(p)), 'and leaves what New game used to');
       await p.evaluate(() => localStorage.clear()); await p.goto(url);
     }
@@ -247,6 +249,10 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
     await D.start(p, 0); await D.play(p, 2); const q = await p.context().newPage(); await q.goto(url);
     await D.play(q, 5); const far = await state(q); await pause(q);
     await p.waitForFunction(() => state.phase === 'setup'); ok(true, 'the other tab catches up'); await D.start(p, 1); await swap(p); same(strip(await state(p)), strip(far), 'and finds the game paused in the first');
+    // a save here, in the moment between a change in the other tab and catching up with it
+    await q.waitForFunction(k => localStorage.getItem(k) === JSON.stringify(state), D.key); await q.waitForTimeout(700); await q.waitForLoadState();
+    const early = p.evaluate(() => new Promise(done => addEventListener('storage', () => setTimeout(() => { state.early = 1; save(); done(); }, 30), { once: true }))).catch(() => {}); await p.waitForTimeout(50);
+    await q.evaluate(() => { state.far = 1; save(); }); await early; const now = await state(q); await p.waitForFunction(k => !state.early && localStorage.getItem(k) === JSON.stringify(state), D.key); ok(now.far === 1, 'the other tab keeps its change'); same([await saved(p), await state(p)], [now, now], "an old copy isn't saved over the other tab's change");
   });
 
   test('Typing a name after a change of mind on Delete', async p => {
@@ -274,6 +280,8 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
 
   test('Dark', async p => { await D.start(p, 0); await D.play(p, 5); await pause(p); await shot(p, 'dark-setup'); await D.start(p, 1); await ask(p); await shot(p, 'dark-choice'); }, { colorScheme: 'dark' });
 
+  // ONLY='Two tabs' runs just the tests whose name has that in it, while working on one
+  const only = process.env.ONLY; if (only) { const all = queue.splice(0); queue.push(...all.filter(q => q.what.includes(only))); console.log(`ONLY ${queue.length} of ${all.length} tests\n`); }
   const worker = async () => { while (queue.length) await queue.shift()(); };
   await Promise.all(Array.from({ length: Math.max(2, Math.min(6, os.cpus().length)) }, worker));
   ok(errors.length === 0, 'no page errors', [...new Set(errors)].join('\n         '));
