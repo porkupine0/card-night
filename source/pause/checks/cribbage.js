@@ -74,6 +74,16 @@ module.exports = {
       await t.swap(p); t.ok((await p.textContent('.banner .match')).replace(/\s+/g, ' ') === done, 'with the last game counted'); await tap(p, 'rematch');
       t.ok(await p.evaluate(() => state.match.results.length) === 2, 'and Next game carries on'); const g = await t.games(p); t.ok(g.length === 3 && g.filter(x => x.done).length === 2, 'one record per game', g.length);
     },
+    async 'A match, switched away from after its first game'(p, t) {
+      await module.exports.start(p, 1); await module.exports.play(p, 3); await t.pause(p); await module.exports.start(p, 0); await module.exports.finish(p);
+      const tally = (await p.textContent('.banner .match')).replace(/\s+/g, ' ');
+      await t.swap(p); t.ok((await t.list(p)).length === 1, 'the finished game waits with its match');
+      await p.click('#hx-open'); const row = p.locator('.hx-game', { hasText: 'Erik' }); await row.scrollIntoViewIfNeeded(); await t.shot(p, 'history-match');
+      t.ok(/Paused/.test(await row.textContent()) && await row.locator('[data-pz="resume"]').count() === 1, 'History shows it as paused, with Resume');
+      await row.locator('[data-hx="del"]').click(); t.ok(/Tap to delete paused game/.test(await row.textContent()), 'and says so before deleting it');
+      await row.locator('[data-pz="resume"]').click(); t.ok((await p.textContent('.banner .match')).replace(/\s+/g, ' ') === tally, 'back with its tally');
+      await tap(p, 'rematch'); t.ok(await p.evaluate(() => state.match.results.length) === 1, 'and Next game counts it');
+    },
     async 'Partners'(p, t) {
       await p.click('#mode-4t'); await p.fill('#p-0-0', 'Erik'); await p.fill('#p-0-1', 'Megan'); await p.fill('#p-1-0', 'Al'); await p.fill('#p-1-1', 'Bea'); await tap(p, 'begin'); await module.exports.play(p, 5);
       const before = await t.state(p); await t.pause(p); t.ok(/Erik & Megan \d+ · Al & Bea \d+/.test((await p.textContent('#pz-panel .pz-score')).replace(/\s+/g, ' ')), 'unnamed teams are listed by their players', await p.textContent('#pz-panel .pz-score'));

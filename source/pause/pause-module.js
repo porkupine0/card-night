@@ -32,20 +32,31 @@ const pz = (() => {
     if (was && !raw() && !put(LKEY + "-unreadable-" + Date.now(), was)) return false; // never write over what can't be read
     return put(LKEY, JSON.stringify(list));
   }
-  const isLive = p => playing() && ((!!state.pzId && state.pzId === p.id) || (!!p.rec && p.rec === recId(state)));
+  const isLive = p => (!!state.pzId && state.pzId === p.id) || (playing() && !!p.rec && p.rec === recId(state));
   const list = () => (raw() || []).filter(p => valid(p) && !isLive(p));
   const without = id => (raw() || []).filter(p => !p || p.id !== id);
-  const liveSaved = () => { try { return localStorage.getItem(PZ.key) === JSON.stringify(state); } catch (err) { return false; } };
+  const board = () => { try { return localStorage.getItem(PZ.key); } catch (err) { return null; } };
+  const liveSaved = () => board() === JSON.stringify(state);
+  let seen = board(), moving = false;
+  // After a move, state.pzId is only still there if the spare copy couldn't be taken off the list: every save tries again.
+  const appSave = save;
+  save = function () { const r = appSave.apply(this, arguments); seen = board(); if (state.pzId && !moving) tidy(); return r; };
+  // Another tab, or a page brought back by Back, can hold an old copy of the game. If the saved game was changed elsewhere,
+  // load it before anything is tapped here, or the old copy would be saved over it.
+  const catchUp = () => { const now = board(); if (!document.hidden && now && now !== seen) location.reload(); };
+  window.addEventListener("storage", ev => { if (ev.key === PZ.key) catchUp(); });
+  window.addEventListener("pageshow", ev => { if (ev.persisted) catchUp(); });
+  document.addEventListener("visibilitychange", catchUp);
 
   // ----- pausing and resuming -----
   const FULL = "This phone's storage is full or blocked, so the game couldn't be saved.";
   // Writes the game on the board to the paused list. It's still on the board afterwards.
   function shelve() {
-    const had = state.pzId;
+    const had = state.pzId, sum = clone(PZ.summary());
     // the same id goes on the game itself, so the two copies can be matched up if the app dies before the next step
     state.pzId = newId(); save();
     const was = clone(state); delete was.pzId;
-    const entry = { v: 1, id: state.pzId, at: new Date().toISOString(), rec: recId(was), sum: clone(PZ.summary()), state: was };
+    const entry = { v: 1, id: state.pzId, at: new Date().toISOString(), rec: recId(was), sum, state: was };
     const rest = (raw() || []).filter(p => !p || !((had && p.id === had) || (entry.rec && p.rec === entry.rec)));
     if (putList([entry].concat(rest))) return entry.id;
     if (had) state.pzId = had; else delete state.pzId;
@@ -55,7 +66,8 @@ const pz = (() => {
   // Puts the board back as it was after a write failed partway.
   function undo(was, id) { state = was; save(); if (id && putList(without(id))) { delete state.pzId; save(); } render(); }
 
-  function pause() {
+  const move = fn => (...args) => { moving = true; try { return fn(...args); } finally { moving = false; } };
+  const pause = move(() => {
     const id = shelve();
     if (!id) return FULL + " Nothing has changed.";
     const was = clone(state);
@@ -63,8 +75,8 @@ const pz = (() => {
     if (!liveSaved()) { undo(was, id); return FULL + " Nothing has changed."; }
     window.scrollTo(0, 0);
     return "";
-  }
-  function resume(id) {
+  });
+  const resume = move(id => {
     if (!list().some(p => p.id === id)) return "That game isn't paused any more.";
     const swapped = worthKeeping() ? shelve() : "";
     if (swapped === null) return FULL + " Nothing has changed.";
@@ -78,7 +90,7 @@ const pz = (() => {
     if (typeof keepAwake === "function") keepAwake();
     window.scrollTo(0, 0);
     return "";
-  }
+  });
   // Drops the paused copy of the game that's on the board (left by a resume, or by the app dying between two writes).
   function tidy() {
     const all = raw() || [], rest = all.filter(p => !p || !isLive(p));
@@ -147,7 +159,11 @@ const pz = (() => {
     const f = back && document.getElementById(back); if (f) f.focus({ preventScroll: true });
   }
   const redraw = () => { if (ui.mode) draw(); render(); };
-  function unconfirm() { clearTimeout(ui.timer); ui.confirm = null; }
+  // only the buttons' words change: a redraw could move the cursor in a name being typed on the setup screen
+  function unconfirm(id) {
+    clearTimeout(ui.timer); ui.confirm = id || null;
+    document.querySelectorAll('[data-pz="del"]').forEach(b => { b.textContent = b.dataset.id === ui.confirm ? "Tap to delete" : "Delete"; });
+  }
   const ask = act => open("ask", { act: act || null });
 
   function tryResume(id) {
@@ -179,7 +195,7 @@ const pz = (() => {
     else if (a === "swap") tryResume(ui.target);
     else if (a === "all") { ui.all = !ui.all; render(); }
     else if (a === "del") {
-      if (ui.confirm !== id) { unconfirm(); ui.confirm = id; ui.err = ""; ui.timer = setTimeout(() => { ui.confirm = null; redraw(); }, 3500); redraw(); return; }
+      if (ui.confirm !== id) { unconfirm(id); ui.timer = setTimeout(unconfirm, 3500); return; }
       unconfirm(); ui.err = remove(id) ? "" : "Couldn't delete it: this phone's storage is blocked."; redraw();
       if (ui.mode === "list" && !list().length) close();
     }

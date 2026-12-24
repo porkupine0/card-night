@@ -34,7 +34,7 @@ After changing `pause-module.js` or `pause.css`, run `inject.js` for every game 
 | `mount(api)` | Put `api.panel()` at the top of setup and `api.line()` at the top of the game screen, by wrapping the view functions |
 | `busy()` | Optional. What is half typed and not in `state`, to finish "You have …". `""` when nothing is |
 | `valid(s)` | Optional but wanted. Can this stored state be opened? Entries that fail are skipped, never deleted |
-| `keepOver()` | Optional. True if a finished game must still be kept by a swap. Cribbage: a match is going on |
+| `keepOver()` | Optional. True if switching away from a finished game should keep it on the list. Cribbage: always, since it may be one of a match and only "Next game" counts its win |
 | `playing()` | Optional. Is a game on the board? Default `state.phase === "play"` |
 | `end(act)` | Optional. What "End it" does, if it isn't `reset`. `act` is the `data-act` of the button that was tapped |
 | `endNote` | Optional. The small text under "End it" |
@@ -55,7 +55,9 @@ New game is caught before the game's own click handler, and only while a game is
 While a game moves between the board and the list, `state.pzId` holds its entry id. It's gone again when the move is done.
 
 ## How nothing gets lost
-Every move writes the new place, reads it back, and only then clears the old one. A pause is list, then saved game. A resume is the current game to the list, then the saved game, then the resumed entry off the list. If a write fails, everything goes back and the sheet says so. If the app dies partway, the game is in both places, and the paused copy goes on the next load (matched by `pzId` or History id). The game on the board always wins.
+Every move writes the new place, reads it back, and only then clears the old one. A pause is list, then saved game. A resume is the current game to the list, then the saved game, then the resumed entry off the list. If a write fails, everything goes back and the sheet says so. If the app dies partway, the game is in both places, and the paused copy goes on the next load (matched by `pzId` or History id). The game on the board always wins. If only taking the resumed entry off the list fails, `state.pzId` stays, the entry is hidden, and every save tries again.
+
+The module wraps `save()` for that, and to notice when another tab, or a page kept by Back, holds an old copy of the game: it reloads instead of letting the old copy be saved over the new one.
 
 A resume swaps `state` in place and redraws. It doesn't reload the page: a reload fails offline until the service worker is installed, waits up to 3.5 s on a slow connection, and flashes. The cost is that `clear()` must be complete, so the check compares every top-level `let`, and the whole screen, with a fresh load.
 
@@ -73,7 +75,7 @@ A resume swaps `state` in place and redraws. It doesn't reload the page: a reloa
 ```
 NODE_PATH=$(npm root -g) node source/pause/check.js ../<Repo> <game> <screenshot-folder>
 ```
-About 20 seconds. It compares with `origin/main` for the old save, so fetch first. `checks/<game>.js` exports:
+About 20 seconds. It also runs the game as it was before the module (`origin/main`, or the commit before the module once it's on main), to compare New game and to load a real old save. `checks/<game>.js` exports:
 - `app`, `key`, and `changes`: fields a resume may change (`["tab"]`)
 - `start(page, i)`: from setup, start game 0 or 1, with different names. Vary the player count if the game can
 - `play(page, n)`: `n` small steps. `play(page, 5)` should stop mid-round if the game can, and never finish the game

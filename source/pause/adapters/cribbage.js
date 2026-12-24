@@ -2,8 +2,8 @@
 const PZ = {
   app: "cribbage", key: KEY, unit: ["hand", "hands"],
   over: () => winner() != null,
-  // Between two games of a match the last one is finished but the match isn't: a swap keeps it.
-  keepOver: () => state.match.results.length > 0,
+  // A finished game may be one of a match: its win isn't in match.results until "Next game" is tapped, so a swap keeps it.
+  keepOver: () => true,
   valid: s => s.phase === "play" && ["sides", "seats", "hands", "events"].every(k => Array.isArray(s[k])) && s.hands.length > 0 && !!s.setup && !!s.match && Array.isArray(s.match.results),
   busy(){
     if (countPick != null) return `a count of ${countPick} tapped but not scored`;

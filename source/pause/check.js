@@ -25,7 +25,10 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
   const cut = (s, a, b) => s.slice(0, s.indexOf(a)) + s.slice(s.indexOf(b) + b.length);
   // the game without this module (the shared history block must still work), and the version on main (for a real old save)
   const pages = { '': html, 'bare.html': cut(cut(html, '/* pause:css:start */', '/* pause:css:end */'), '/* pause:js:start */', '/* pause:js:end */') };
-  for (const ref of ['origin/main', 'main']) { if (pages['old.html']) break; try { pages['old.html'] = execFileSync('git', ['-C', root, 'show', ref + ':index.html'], { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { /* no such ref */ } }
+  // (before this module: once main has it, that's the commit before the one that added it, or main with it cut out)
+  const git = (...a) => { try { return execFileSync('git', ['-C', root, ...a], { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch (e) { return ''; } };
+  const added = git('log', '--format=%H', '-S/* pause:js:start */', '--', 'index.html').trim().split('\n').pop();
+  pages['old.html'] = [git('show', 'origin/main:index.html'), added && git('show', added + '^:index.html')].find(h => h && !h.includes('/* pause:js:start */')) || pages['bare.html'];
   const server = http.createServer((q, r) => {
     const p = q.url.split('?')[0].replace(base, '');
     if (pages[p]) { r.setHeader('content-type', 'text/html; charset=utf-8'); return r.end(pages[p]); }
@@ -143,13 +146,13 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
   test('End it, and New game outside a game', async p => {
     await D.start(p, 0); await D.play(p, 3); await ask(p); await p.click('#pz-end');
     const after = await state(p); ok((await list(p)).length === 0, 'End it pauses nothing');
-    if (pages['old.html']) {
+    {
       await p.evaluate(() => localStorage.clear()); await p.goto(url + 'old.html');
       await D.start(p, 0); await D.play(p, 3); await D.oldEnd(p);
       const plain = s => { const c = { ...s }; (D.random || []).forEach(k => delete c[k]); return c; };
       same(plain(after), plain(await state(p)), 'and leaves what New game used to');
       await p.evaluate(() => localStorage.clear()); await p.goto(url);
-    } else await D.toSetup(p);
+    }
     await D.start(p, 0); await D.finish(p);
     if (await p.locator(D.newGame || '[data-act="newgame"]').count()) { await ask(p); ok(await p.locator('#pz-modal').count() === 0, "a finished game doesn't ask"); }
   });
@@ -231,6 +234,27 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
     }
   });
 
+  test('A resumed game that can\'t be taken off the list at first', async p => {
+    await D.start(p, 0); await D.play(p, 5); await pause(p);
+    await p.evaluate(k => { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (a, b) { if (a === k) throw new DOMException('full', 'QuotaExceededError'); return real.call(this, a, b); }; window.heal = () => { Storage.prototype.setItem = real; }; }, LKEY);
+    await resume(p); ok(await p.locator('#pz-line').count() === 0 && (await list(p)).length === 1, "isn't shown as paused while it's played");
+    await D.finish(p); await p.evaluate(() => window.heal()); await D.toSetup(p);
+    ok((await list(p)).length === 0 && await p.locator('#pz-panel').count() === 0 && !(await state(p)).pzId, 'and goes once the storage works');
+    ok((await games(p)).every(D.isDone), 'its finished record stays finished');
+  });
+
+  test('Two tabs', async p => {
+    await D.start(p, 0); await D.play(p, 2); const q = await p.context().newPage(); await q.goto(url);
+    await D.play(q, 5); const far = await state(q); await pause(q);
+    await p.waitForFunction(() => state.phase === 'setup'); ok(true, 'the other tab catches up'); await D.start(p, 1); await swap(p); same(strip(await state(p)), strip(far), 'and finds the game paused in the first');
+  });
+
+  test('Typing a name after a change of mind on Delete', async p => {
+    await D.start(p, 0); await D.play(p, 2); await pause(p); await p.click('#pz-panel [data-pz="del"]');
+    const box = p.locator('input[type="text"]').first(); await box.click(); await box.fill(''); await box.pressSequentially('Me'); await p.waitForTimeout(3800); await box.pressSequentially('gan');
+    ok(await box.inputValue() === 'Megan', 'the name is typed straight through', await box.inputValue()); ok(await p.textContent('#pz-panel [data-pz="del"]') === 'Delete', 'and Delete is itself again');
+  });
+
   test('Entries it can\'t read', async p => {
     await D.start(p, 0); await D.play(p, 2); await pause(p);
     await p.evaluate(k => { const a = JSON.parse(localStorage.getItem(k)); a.push({ v: 9, id: 'future', odd: true }, null, 'text'); localStorage.setItem(k, JSON.stringify(a)); }, LKEY); await p.reload();
@@ -240,7 +264,7 @@ const strip = s => { const c = JSON.parse(JSON.stringify(s)); ['pzId'].concat(D.
     ok((await list(p)).length === 1 && await p.evaluate(k => Object.keys(localStorage).some(x => x.startsWith(k + '-unreadable') && localStorage.getItem(x) === '{broken'), LKEY), 'a list that is not JSON is set aside, not overwritten');
   });
 
-  if (pages['old.html']) test('A save from before this change', async p => {
+  test('A save from before this change', async p => {
     await p.goto(url + 'old.html'); await D.start(p, 0); await D.play(p, 5); const old = await state(p);
     await p.goto(url); same(await state(p), old, 'loads as it was'); await pause(p); await resume(p); same(strip(await state(p)), strip(old), 'pauses and resumes');
     await p.goto(url + 'old.html'); same(strip(await state(p)), strip(old), 'and the old version can still open it');
